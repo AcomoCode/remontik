@@ -36,8 +36,8 @@ test('подпуть /remontik/: манифест, комнаты, товары,
 
   // --- Манифест, иконки и мета-теги собраны с учётом подпути ---
   expect(await page.locator('link[rel="manifest"]').getAttribute('href')).toBe('/remontik/manifest.webmanifest');
-  expect(await page.locator('link[rel="apple-touch-icon"]').getAttribute('href')).toBe('/remontik/icons/apple-touch-icon.png');
-  expect(await page.locator('link[rel="icon"][type="image/svg+xml"]').getAttribute('href')).toBe('/remontik/favicon.svg');
+  expect(await page.locator('link[rel="apple-touch-icon"]').getAttribute('href')).toBe('/remontik/icons/v2/apple-touch-icon.png');
+  expect(await page.locator('link[rel="icon"][type="image/svg+xml"]').getAttribute('href')).toBe('/remontik/icons/v2/favicon.svg');
 
   const manifestResponse = await page.request.get('/remontik/manifest.webmanifest');
   expect(manifestResponse.ok()).toBe(true);
@@ -50,9 +50,9 @@ test('подпуть /remontik/: манифест, комнаты, товары,
     theme_color: '#FFF8F3',
   });
   expect(manifest.icons.map((icon: { src: string }) => icon.src)).toEqual([
-    '/remontik/icons/icon-192.png',
-    '/remontik/icons/icon-512.png',
-    '/remontik/icons/icon-maskable-512.png',
+    '/remontik/icons/v2/icon-192.png',
+    '/remontik/icons/v2/icon-512.png',
+    '/remontik/icons/v2/icon-maskable-512.png',
   ]);
   for (const icon of manifest.icons as Array<{ src: string }>) {
     const iconResponse = await page.request.get(icon.src);

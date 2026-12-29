@@ -1,7 +1,11 @@
 /**
  * Генератор пастельных иконок «Ремонтик» без внешних зависимостей.
- * Рисует домик с сердечком в 512-координатной сетке с суперсэмплингом
- * и кодирует PNG вручную (zlib + CRC32).
+ * Рисует крупный домик с сердечком: в обычных иконках он занимает ~80% ширины,
+ * а в maskable — всю безопасную зону (круг 80%), чтобы на Android домик был «на всю иконку».
+ * PNG кодируется вручную (zlib + CRC32), favicon.svg строится из тех же координат.
+ *
+ * ВАЖНО: при изменении рисунка увеличьте ICON_VERSION — иконки кладутся в /icons/<версия>/,
+ * чтобы браузеры и ОС не показывали старый кэш по прежним URL.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,8 +13,26 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT_DIR = path.resolve(__dirname, '../web/public/icons');
+const PUBLIC_DIR = path.resolve(__dirname, '../web/public');
+const ICON_VERSION = 'v2';
+const OUT_DIR = path.join(PUBLIC_DIR, 'icons', ICON_VERSION);
 fs.mkdirSync(OUT_DIR, { recursive: true });
+
+// Убираем иконки прошлой версии из public, чтобы Vite не копировал их в сборку.
+for (const legacy of [
+  'favicon.svg',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
+  'icons/apple-touch-icon.png',
+  'icons/favicon-32.png',
+  'icons/icon-96.png',
+]) {
+  fs.rmSync(path.join(PUBLIC_DIR, legacy), { force: true });
+}
+for (const file of fs.readdirSync(OUT_DIR)) {
+  if (/\.(png|svg)$/i.test(file)) fs.rmSync(path.join(OUT_DIR, file));
+}
 
 /* ------------------------------- PNG ---------------------------------- */
 
@@ -90,7 +112,7 @@ class Raster {
 
   /** Заливка по функции inside(x, y) -> цвет [r,g,b] | null; координаты в сетке 512. */
   fill(inside, alpha = 1) {
-    // this.w уже включает суперсэмплинг (size * ss), поэтому шаг сетки — 512 / w, без лишнего множителя ss.
+    // this.w уже включает суперсэмплинг (size * ss), поэтому шаг сетки — 512 / w.
     const s = 512 / this.w;
     for (let py = 0; py < this.w; py += 1) {
       const y = (py + 0.5) * s;
@@ -138,15 +160,10 @@ class Raster {
 /* ------------------------------ Фигуры -------------------------------- */
 
 function roundedRectInside(x, y, rx, ry, rw, rh, r) {
+  if (x < rx || x > rx + rw || y < ry || y > ry + rh) return false;
   const cx = Math.max(rx + r, Math.min(x, rx + rw - r));
   const cy = Math.max(ry + r, Math.min(y, ry + rh - r));
-  if (x >= rx && x <= rx + rw && y >= ry && y <= ry + rh) {
-    if ((x < rx + r && y < ry + r) || (x > rx + rw - r && y < ry + r) || (x < rx + r && y > ry + rh - r) || (x > rx + rw - r && y > ry + rh - r)) {
-      return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
-    }
-    return true;
-  }
-  return false;
+  return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 }
 
 function circleInside(x, y, cx, cy, r) {
@@ -193,14 +210,66 @@ function pointInPolygon(x, y, poly) {
   return inside;
 }
 
+/* ------------------------------ Геометрия ----------------------------- */
+/*
+ * Базовые координаты (сетка 512) рассчитаны на maskable-иконку: домик целиком помещается
+ * в безопасный круг диаметром 80% (радиус ~205 от центра 256,256), но занимает его почти полностью:
+ * крыша x 72..440 (72% ширины), труба и основание — до y 422.
+ * Для обычных иконок рисунок дополнительно увеличивается (scale), чтобы домик был «на всю иконку».
+ */
+
+const VARIANTS = {
+  rounded: { scale: 1.1 },
+  maskable: { scale: 1.0 },
+  apple: { scale: 1.05 },
+};
+
+function makeTransform(scale) {
+  return {
+    tx: (x) => 256 + (x - 256) * scale,
+    ty: (y) => 256 + (y - 256) * scale,
+    sc: (v) => v * scale,
+  };
+}
+
+// Базовые точки рисунка (до масштабирования).
+const GEO = {
+  bubble: { cx: 256, cy: 266, r: 188 },
+  shadow: { cx: 256, cy: 406, rx: 126, ry: 16 },
+  chimney: { x: 332, y: 116, w: 44, h: 118, r: 14 },
+  body: { x: 140, y: 250, w: 232, h: 154, r: 36 },
+  bodyShadeFromY: 356,
+  roof: [
+    [96, 270],
+    [256, 130],
+    [416, 270],
+  ],
+  roofHalfWidth: 24,
+  roofHighlight: [
+    [142, 221],
+    [226, 148],
+  ],
+  roofHighlightHalfWidth: 5,
+  heart: { cx: 256, cy: 318, scale: 2.5 },
+  heartHighlight: { cx: 232, cy: 300, r: 7.5 },
+  stars: [
+    { cx: 410, cy: 160, r: 22, alpha: 0.95 },
+    { cx: 108, cy: 366, r: 17, alpha: 0.9 },
+  ],
+  dots: [
+    { cx: 404, cy: 388, r: 7, alpha: 0.8 },
+    { cx: 98, cy: 154, r: 6, alpha: 0.75 },
+  ],
+};
+
 /* ------------------------------- Иконка ------------------------------- */
 
 function drawIcon(size, variant) {
   const SS = 2;
   const rs = new Raster(size, SS);
-  const maskable = variant === 'maskable' || variant === 'apple';
   const rounded = variant === 'rounded';
-  const scale = variant === 'maskable' ? 0.8 : variant === 'apple' ? 0.86 : 1;
+  const { scale } = VARIANTS[variant] ?? VARIANTS.rounded;
+  const { tx, ty, sc } = makeTransform(scale);
 
   const background = [hex('#FBE1E8'), hex('#E4D6F4')];
   const white = hex('#FFFDFB');
@@ -208,14 +277,13 @@ function drawIcon(size, variant) {
   const roofLight = hex('#F2B4C3');
   const lavender = hex('#C8B4E6');
   const heart = hex('#D96F8D');
-  const heartLight = hex('#F6B5C6');
   const shadow = hex('#8A5A78');
+  const bodyShade = hex('#F4E4EC');
   const sparkle = hex('#FFFFFF');
 
-  // Фон
+  // Фон: скруглённый квадрат для обычных иконок, на весь холст — для maskable и apple-touch.
   rs.fill((x, y) => {
     if (rounded && !roundedRectInside(x, y, 0, 0, 512, 512, 112)) return null;
-    if (!rounded && !maskable && x < 0) return null;
     const t = Math.max(0, Math.min(1, (x * 0.55 + y * 0.75) / 512));
     let c = mix(background[0], background[1], t);
     // мягкое световое пятно сверху слева
@@ -224,69 +292,114 @@ function drawIcon(size, variant) {
     return c;
   });
 
-  // Всё остальное масштабируется относительно центра
-  const tx = (x) => 256 + (x - 256) * scale;
-  const ty = (y) => 256 + (y - 256) * scale;
-  const sc = (v) => v * scale;
-
   // Полупрозрачный светлый круг за домиком
-  rs.fill((x, y) => {
-    const cx = tx(256);
-    const cy = ty(262);
-    const r = sc(178);
-    if (circleInside(x, y, cx, cy, r)) {
-      const edge = Math.max(0, Math.min(1, (r - Math.hypot(x - cx, y - cy)) / 26));
-      return [255, 255, 255];
-    }
-    return null;
-  }, 0.36);
+  rs.fill((x, y) => (circleInside(x, y, tx(GEO.bubble.cx), ty(GEO.bubble.cy), sc(GEO.bubble.r)) ? [255, 255, 255] : null), 0.34);
 
   // Тень под домиком
   rs.fill((x, y) => {
-    const dx = (x - tx(256)) / sc(112);
-    const dy = (y - ty(384)) / sc(20);
+    const dx = (x - tx(GEO.shadow.cx)) / sc(GEO.shadow.rx);
+    const dy = (y - ty(GEO.shadow.cy)) / sc(GEO.shadow.ry);
     return dx * dx + dy * dy <= 1 ? shadow : null;
   }, 0.1);
 
   // Труба
-  rs.fill((x, y) => (roundedRectInside(x, y, tx(310), ty(164), sc(34), sc(86), sc(12)) ? lavender : null));
+  rs.fill((x, y) =>
+    roundedRectInside(x, y, tx(GEO.chimney.x), ty(GEO.chimney.y), sc(GEO.chimney.w), sc(GEO.chimney.h), sc(GEO.chimney.r))
+      ? lavender
+      : null,
+  );
 
   // Тело домика
-  rs.fill((x, y) => (roundedRectInside(x, y, tx(168), ty(234), sc(176), sc(146), sc(28)) ? white : null));
+  rs.fill((x, y) =>
+    roundedRectInside(x, y, tx(GEO.body.x), ty(GEO.body.y), sc(GEO.body.w), sc(GEO.body.h), sc(GEO.body.r)) ? white : null,
+  );
 
   // Лёгкая тень на теле домика снизу
   rs.fill((x, y) => {
-    if (!roundedRectInside(x, y, tx(168), ty(234), sc(176), sc(146), sc(28))) return null;
-    return y > ty(346) ? hex('#F4E4EC') : null;
+    if (!roundedRectInside(x, y, tx(GEO.body.x), ty(GEO.body.y), sc(GEO.body.w), sc(GEO.body.h), sc(GEO.body.r))) return null;
+    return y > ty(GEO.bodyShadeFromY) ? bodyShade : null;
   }, 0.55);
 
-  // Крыша — толстая линия с круглыми концами
+  // Крыша — толстая линия с круглыми концами и стыком
+  const [roofLeft, roofApex, roofRight] = GEO.roof.map(([x, y]) => [tx(x), ty(y)]);
   rs.fill((x, y) => {
-    const d1 = distToSegment(x, y, tx(128), ty(256), tx(256), ty(150));
-    const d2 = distToSegment(x, y, tx(256), ty(150), tx(384), ty(256));
-    return Math.min(d1, d2) <= sc(21) ? roof : null;
+    const d1 = distToSegment(x, y, roofLeft[0], roofLeft[1], roofApex[0], roofApex[1]);
+    const d2 = distToSegment(x, y, roofApex[0], roofApex[1], roofRight[0], roofRight[1]);
+    return Math.min(d1, d2) <= sc(GEO.roofHalfWidth) ? roof : null;
   });
   // Блик на крыше
-  rs.fill((x, y) => {
-    const d = distToSegment(x, y, tx(168), ty(226), tx(242), ty(163));
-    return d <= sc(5) ? roofLight : null;
-  }, 0.9);
+  const [hlA, hlB] = GEO.roofHighlight.map(([x, y]) => [tx(x), ty(y)]);
+  rs.fill((x, y) => (distToSegment(x, y, hlA[0], hlA[1], hlB[0], hlB[1]) <= sc(GEO.roofHighlightHalfWidth) ? roofLight : null), 0.9);
 
   // Сердечко на домике
-  const hp = heartPoints(tx(256), ty(292), sc(1.72));
+  const hp = heartPoints(tx(GEO.heart.cx), ty(GEO.heart.cy), sc(GEO.heart.scale));
   rs.fill((x, y) => (pointInPolygon(x, y, hp) ? heart : null));
-  rs.fill((x, y) => (circleInside(x, y, tx(240), ty(282), sc(8)) ? [255, 255, 255] : null), 0.55);
+  rs.fill((x, y) => (circleInside(x, y, tx(GEO.heartHighlight.cx), ty(GEO.heartHighlight.cy), sc(GEO.heartHighlight.r)) ? [255, 255, 255] : null), 0.55);
 
-  // Окошко-лавандовая точка? Маленькие детали: искры
-  rs.fill((x, y) => (starInside(x, y, tx(112), ty(152), sc(23)) ? sparkle : null), 0.95);
-  rs.fill((x, y) => (starInside(x, y, tx(405), ty(336), sc(16)) ? sparkle : null), 0.9);
-  rs.fill((x, y) => (circleInside(x, y, tx(398), ty(124), sc(7)) ? sparkle : null), 0.8);
-  rs.fill((x, y) => (circleInside(x, y, tx(128), ty(360), sc(5.5)) ? sparkle : null), 0.75);
+  // Искры
+  for (const star of GEO.stars) {
+    rs.fill((x, y) => (starInside(x, y, tx(star.cx), ty(star.cy), sc(star.r)) ? sparkle : null), star.alpha);
+  }
+  for (const dot of GEO.dots) {
+    rs.fill((x, y) => (circleInside(x, y, tx(dot.cx), ty(dot.cy), sc(dot.r)) ? sparkle : null), dot.alpha);
+  }
 
   const rgba = rs.toRgba();
-  const png = encodePng(size, size, rgba);
-  return png;
+  return encodePng(size, size, rgba);
 }
+
+/* ------------------------------ favicon.svg --------------------------- */
+
+function starPath(cx, cy, r, inner = 0.32) {
+  const pts = [];
+  for (let i = 0; i < 8; i += 1) {
+    const radius = i % 2 === 0 ? r : r * inner;
+    const angle = -Math.PI / 2 + (i * Math.PI) / 4;
+    pts.push(`${(cx + Math.cos(angle) * radius).toFixed(1)} ${(cy + Math.sin(angle) * radius).toFixed(1)}`);
+  }
+  return `M${pts.join('L')}Z`;
+}
+
+function buildFaviconSvg() {
+  const { tx, ty, sc } = makeTransform(VARIANTS.rounded.scale);
+  const f = (v) => (Math.round(v * 10) / 10).toString();
+  const body = GEO.body;
+  const heartPath =
+    heartPoints(tx(GEO.heart.cx), ty(GEO.heart.cy), sc(GEO.heart.scale))
+      .map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${f(x)} ${f(y)}`)
+      .join(' ') + ' Z';
+  const roofPath = GEO.roof.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${f(tx(x))} ${f(ty(y))}`).join(' ');
+  const [hlA, hlB] = GEO.roofHighlight;
+  const shadeY = ty(GEO.bodyShadeFromY);
+  const bottomY = ty(body.y) + sc(body.h);
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FBE1E8"/>
+      <stop offset="1" stop-color="#E4D6F4"/>
+    </linearGradient>
+    <clipPath id="body">
+      <rect x="${f(tx(body.x))}" y="${f(ty(body.y))}" width="${f(sc(body.w))}" height="${f(sc(body.h))}" rx="${f(sc(body.r))}"/>
+    </clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="${f(tx(GEO.bubble.cx))}" cy="${f(ty(GEO.bubble.cy))}" r="${f(sc(GEO.bubble.r))}" fill="#fff" opacity=".34"/>
+  <ellipse cx="${f(tx(GEO.shadow.cx))}" cy="${f(ty(GEO.shadow.cy))}" rx="${f(sc(GEO.shadow.rx))}" ry="${f(sc(GEO.shadow.ry))}" fill="#8A5A78" opacity=".1"/>
+  <rect x="${f(tx(GEO.chimney.x))}" y="${f(ty(GEO.chimney.y))}" width="${f(sc(GEO.chimney.w))}" height="${f(sc(GEO.chimney.h))}" rx="${f(sc(GEO.chimney.r))}" fill="#C8B4E6"/>
+  <rect x="${f(tx(body.x))}" y="${f(ty(body.y))}" width="${f(sc(body.w))}" height="${f(sc(body.h))}" rx="${f(sc(body.r))}" fill="#FFFDFB"/>
+  <rect x="${f(tx(body.x))}" y="${f(shadeY)}" width="${f(sc(body.w))}" height="${f(bottomY - shadeY)}" fill="#F4E4EC" opacity=".55" clip-path="url(#body)"/>
+  <path d="${roofPath}" fill="none" stroke="#E797AC" stroke-width="${f(sc(GEO.roofHalfWidth * 2))}" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M${f(tx(hlA[0]))} ${f(ty(hlA[1]))} L${f(tx(hlB[0]))} ${f(ty(hlB[1]))}" fill="none" stroke="#F2B4C3" stroke-width="${f(sc(GEO.roofHighlightHalfWidth * 2))}" stroke-linecap="round" opacity=".9"/>
+  <path d="${heartPath}" fill="#D96F8D"/>
+  <circle cx="${f(tx(GEO.heartHighlight.cx))}" cy="${f(ty(GEO.heartHighlight.cy))}" r="${f(sc(GEO.heartHighlight.r))}" fill="#fff" opacity=".55"/>
+  ${GEO.stars.map((s) => `<path d="${starPath(tx(s.cx), ty(s.cy), sc(s.r))}" fill="#fff" opacity="${s.alpha}"/>`).join('\n  ')}
+  ${GEO.dots.map((d) => `<circle cx="${f(tx(d.cx))}" cy="${f(ty(d.cy))}" r="${f(sc(d.r))}" fill="#fff" opacity="${d.alpha}"/>`).join('\n  ')}
+</svg>
+`;
+}
+
+/* -------------------------------- Вывод ------------------------------- */
 
 const targets = [
   { file: 'icon-192.png', size: 192, variant: 'rounded' },
@@ -300,25 +413,8 @@ const targets = [
 for (const target of targets) {
   const png = drawIcon(target.size, target.variant);
   fs.writeFileSync(path.join(OUT_DIR, target.file), png);
-  console.log(`✓ ${target.file} (${target.size}×${target.size}, ${png.length} bytes)`);
+  console.log(`✓ icons/${ICON_VERSION}/${target.file} (${target.size}×${target.size}, ${png.length} bytes)`);
 }
 
-const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FBE1E8"/>
-      <stop offset="1" stop-color="#E4D6F4"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="256" cy="262" r="178" fill="#fff" opacity=".36"/>
-  <rect x="310" y="164" width="34" height="86" rx="12" fill="#C8B4E6"/>
-  <rect x="168" y="234" width="176" height="146" rx="28" fill="#FFFDFB"/>
-  <path d="M128 256 256 150l128 106" fill="none" stroke="#E797AC" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M256 316c-38-25-39-62-16-72 12-5 23 2 30 13 7-11 18-18 30-13 23 10 22 47-16 72l-14 9z" fill="#D96F8D" transform="translate(0 -28)"/>
-  <path d="M112 142l6 18 18 6-18 6-6 18-6-18-18-6 18-6z" fill="#fff"/>
-  <path d="M405 330l5 12 12 5-12 5-5 12-5-12-12-5 12-5z" fill="#fff"/>
-</svg>
-`;
-fs.writeFileSync(path.resolve(__dirname, '../web/public/favicon.svg'), faviconSvg);
-console.log('✓ favicon.svg');
+fs.writeFileSync(path.join(OUT_DIR, 'favicon.svg'), buildFaviconSvg());
+console.log(`✓ icons/${ICON_VERSION}/favicon.svg`);

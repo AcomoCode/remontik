@@ -146,7 +146,7 @@ test('PWA: манифест, нижняя навигация и офлайн-р�
   expect(await page.locator('meta[name="theme-color"]').getAttribute('content')).toBe('#FFF8F3');
   expect(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute('content')).toBe('yes');
   expect(await page.locator('meta[name="apple-mobile-web-app-title"]').getAttribute('content')).toBe('Ремонтик');
-  expect(await page.locator('link[rel="apple-touch-icon"]').getAttribute('href')).toBe('/icons/apple-touch-icon.png');
+  expect(await page.locator('link[rel="apple-touch-icon"]').getAttribute('href')).toBe('/icons/v2/apple-touch-icon.png');
   const manifestResponse = await page.request.get('/manifest.webmanifest');
   expect(manifestResponse.ok()).toBe(true);
   const manifest = await manifestResponse.json();

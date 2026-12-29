@@ -51,7 +51,9 @@ export default defineConfig(({ mode }) => {
       VitePWA({
         registerType: 'prompt',
         injectRegister: false,
-        includeAssets: ['favicon.svg', 'icons/favicon-32.png', 'icons/apple-touch-icon.png'],
+        // Иконки лежат в /icons/v2/ — новая папка сбрасывает старый кэш браузеров и ОС
+        // (раньше по тем же URL могла оставаться иконка с маленьким домиком).
+        includeAssets: ['icons/v2/favicon-32.png', 'icons/v2/apple-touch-icon.png'],
         manifest: {
           id: base,
           name: 'Ремонтик — уютный план ремонта',
@@ -67,9 +69,9 @@ export default defineConfig(({ mode }) => {
           theme_color: '#FFF8F3',
           categories: ['lifestyle', 'productivity', 'utilities'],
           icons: [
-            { src: `${base}icons/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
-            { src: `${base}icons/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
-            { src: `${base}icons/icon-maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            { src: `${base}icons/v2/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: `${base}icons/v2/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: `${base}icons/v2/icon-maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ],
         },
         workbox: {
