@@ -19,6 +19,17 @@ function git(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 }
 
+/** Рекурсивное копирование каталога (без fs.cpSync: на Windows с короткими путями TEMP он падает). */
+function copyDir(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) copyDir(source, target);
+    else if (entry.isFile()) fs.copyFileSync(source, target);
+  }
+}
+
 const remote = process.env.PAGES_REMOTE ?? git(['remote', 'get-url', 'origin'], rootDir);
 const name = (() => {
   try {
@@ -37,7 +48,7 @@ const email = (() => {
 
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remontik-pages-'));
 try {
-  fs.cpSync(distDir, workDir, { recursive: true });
+  copyDir(distDir, workDir);
   // Отключаем Jekyll: статика отдаётся как есть, сборка Pages не тратит время на обработку.
   fs.writeFileSync(path.join(workDir, '.nojekyll'), '');
 
