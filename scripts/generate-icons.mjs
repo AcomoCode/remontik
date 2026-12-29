@@ -90,7 +90,8 @@ class Raster {
 
   /** Заливка по функции inside(x, y) -> цвет [r,g,b] | null; координаты в сетке 512. */
   fill(inside, alpha = 1) {
-    const s = (512 * this.ss) / this.w;
+    // this.w уже включает суперсэмплинг (size * ss), поэтому шаг сетки — 512 / w, без лишнего множителя ss.
+    const s = 512 / this.w;
     for (let py = 0; py < this.w; py += 1) {
       const y = (py + 0.5) * s;
       for (let px = 0; px < this.w; px += 1) {
